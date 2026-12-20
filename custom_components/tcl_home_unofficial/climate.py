@@ -39,6 +39,10 @@ from .switch import DesiredStateHandlerForSwitch
 from .tcl_entity_base import TclEntityBase
 from .data_storage import safe_get_value
 
+# Newer Home Assistant versions renamed the climate temperature properties to
+# native_* (the old names stop working in 2027.11). Keep older versions working.
+_HAS_NATIVE_TEMPERATURE = hasattr(ClimateEntity, "native_current_temperature")
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -306,7 +310,10 @@ class ClimateHandler(TclEntityBase, ClimateEntity):
         self._hvac_modes = options_mode + [HVACMode.OFF]
 
         self._hvac_action = None
-        self._attr_temperature_unit = UnitOfTemperature.CELSIUS
+        if _HAS_NATIVE_TEMPERATURE:
+            self._attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+        else:
+            self._attr_temperature_unit = UnitOfTemperature.CELSIUS
 
         self._target_temperature = self.current_target_temp_fn(device)
         self._attr_min_temp = safe_get_value(self.device.storage,"user_config.settings.min_temp",18)
@@ -325,14 +332,20 @@ class ClimateHandler(TclEntityBase, ClimateEntity):
             self.iot_handler_horizontal_air_direction.refreshDevice(self.device)
 
     @property
-    def current_temperature(self) -> float:
+    def native_current_temperature(self) -> float:
         self.refresh_device()
         return float(self.current_temp_fn(self.device))
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         self.refresh_device()
         return float(self.current_target_temp_fn(self.device))
+
+    if not _HAS_NATIVE_TEMPERATURE:
+        # Home Assistant before the native_* climate temperature API:
+        # expose the same values under the old property names.
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
 
     @property
     def hvac_mode(self) -> HVACMode:
